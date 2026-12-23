@@ -1,0 +1,4 @@
+interface:
+  display_name: "短剧下载"
+  short_description: "按剧名查重并从 YC 和备用片源限速下载、断点续传与核对缺集"
+  default_prompt: "使用 $short-download-skill 查重，按给定顺序下载短剧并报告缺集。"
