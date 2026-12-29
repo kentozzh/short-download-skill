@@ -27,18 +27,18 @@ node scripts/short.mjs history
 
 接入授权片库后，可参考下面的调用示例。
 
-> 《示例甲》全集放到 v1，《示例乙》前 50 集放到 v2。跳过已完成项，保留目录编号，列出缺集和重复文件。
+> 下载《示例甲》全集和《示例乙》前 50 集，每部剧保存到以剧名命名的子目录。跳过已完成项，列出缺集和重复文件。
 
 ## 完整示例
 
 **目录里有 3 个文件，为什么只有 2 集有效？** 请在尚未使用过的 `.local/demo` 目录做测试。下面的命令生成两个短片，把第 1 集复制为第 3 集，并留空第 4 集。FFmpeg 需支持 libx264 和 AAC 编码。
 
 ```powershell
-New-Item -ItemType Directory -Force .local/demo/v1 | Out-Null
-'{"root":".local/demo","items":[{"title":"Demo","slot":"v1","count":4}]}' | Set-Content -Encoding utf8 .local/demo.json
-ffmpeg -v error -nostdin -n -f lavfi -i color=red:s=160x90 -f lavfi -i sine=frequency=330 -t 2 -c:v libx264 -c:a aac ".local/demo/v1/Demo - E01.mp4"
-ffmpeg -v error -nostdin -n -f lavfi -i color=blue:s=160x90 -f lavfi -i sine=frequency=440 -t 2 -c:v libx264 -c:a aac ".local/demo/v1/Demo - E02.mp4"
-Copy-Item ".local/demo/v1/Demo - E01.mp4" ".local/demo/v1/Demo - E03.mp4"
+New-Item -ItemType Directory -Force .local/demo/Demo | Out-Null
+'{"root":".local/demo","items":[{"title":"Demo","count":4}]}' | Set-Content -Encoding utf8 .local/demo.json
+ffmpeg -v error -nostdin -n -f lavfi -i color=red:s=160x90 -f lavfi -i sine=frequency=330 -t 2 -c:v libx264 -c:a aac ".local/demo/Demo/Demo - E01.mp4"
+ffmpeg -v error -nostdin -n -f lavfi -i color=blue:s=160x90 -f lavfi -i sine=frequency=440 -t 2 -c:v libx264 -c:a aac ".local/demo/Demo/Demo - E02.mp4"
+Copy-Item ".local/demo/Demo/Demo - E01.mp4" ".local/demo/Demo/Demo - E03.mp4"
 node scripts/short.mjs verify .local/demo.json
 ```
 
@@ -52,7 +52,7 @@ node scripts/short.mjs verify .local/demo.json
 
 - 运行环境需要支持本地命令，目标目录可写且支持硬链接。主要适配 Windows 和 NTFS。
 - 默认 `auto` 优先使用 YC，找不到分集或下载失败时可能向备选站点发送剧名。只在片库内检索时将 `mode` 设为 `yc`。YC 需要 MySQL 8 客户端和只读权限。使用已授权的本地链接清单或核验本地文件无需数据库。
-- 命令行遇到 `confirm-history` 会暂缓该剧，继续处理其他剧。确认后在 `run` 命令末尾追加 `--confirm-history v1,h2`，只填写已同意且与 `plan` 结果对应的目录，单次有效。
+- 命令行遇到 `confirm-history` 会暂缓该剧，继续处理其他剧。确认后在 `run` 命令末尾追加 `--confirm-history "示例甲" --confirm-history "示例乙"`，只填写已同意且与 `plan` 结果对应的目录，单次有效。
 - 默认不限速。设置 `mbps` 时，整批共享以 MB/s 为单位的上限。发生多次断连重试会逐档降速，连续 5 分钟无断连重试则恢复一档。
 - 仅处理有权访问的内容。不支持加密流、DRM 或直播清单。文件指纹只能识别字节完全相同的副本，剧情顺序、配音和字幕仍需人工抽查。
 

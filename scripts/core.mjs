@@ -22,6 +22,12 @@ export const clean = (s) =>
     .trim()
     .replace(/[ .]+$/, '')
 export const name = (title, i) => clean(title) + ' - E' + String(i).padStart(2, '0') + '.mp4'
+const reservedDir = /^(?:(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)|\.(?:short-download-cache|git)$)/i
+function titleDir(title) {
+  const dir = clean(title)
+  return reservedDir.test(dir) ? '_' + dir : dir
+}
+const requestKey = (o) => JSON.stringify([o.identity, o.count, o.first, o.last, o.tail])
 export const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
 export function save(file, obj) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -44,8 +50,8 @@ export function config(c) {
       c.workers <= 12,
     'bad rate/workers',
   )
-  const slots = new Set()
-  c.items = c.items.map((item, index) => {
+  const slots = new Map()
+  c.items = c.items.map((item) => {
     const o = typeof item === 'string' ? { title: item } : { ...item }
     check(
       typeof o.title === 'string' &&
@@ -55,12 +61,11 @@ export function config(c) {
       'bad title',
     )
     o.title = o.title.trim()
-    o.slot = o.slot || (c.prefix || 'v') + ((c.start ?? 1) + index)
+    o.slot ??= titleDir(o.title)
     check(
-      /^[a-z][a-z0-9_-]*\d+$/i.test(o.slot) && !slots.has(o.slot.toLowerCase()),
-      'invalid or duplicate slot',
+      typeof o.slot === 'string' && o.slot.length > 0 && o.slot === titleDir(o.slot),
+      'invalid slot',
     )
-    slots.add(o.slot.toLowerCase())
     if (o.id) check(typeof o.id === 'string' && /^\d{1,36}$/.test(o.id), 'use quoted YC id')
     for (const k of ['count', 'first', 'last', 'tail'])
       if (o[k] != null) check(Number.isInteger(o[k]) && o[k] > 0 && o[k] <= 10000, 'invalid ' + k)
@@ -68,6 +73,10 @@ export function config(c) {
     o.dir = path.join(c.root, o.slot)
     o.key = key(o.title)
     o.identity = [o.key, o.locale || '', o.id || ''].join('|')
+    const slot = o.slot.toLowerCase()
+    const request = requestKey(o)
+    check(!slots.has(slot) || slots.get(slot) === request, 'directory conflict: specify distinct slots')
+    slots.set(slot, request)
     return o
   })
   return c
@@ -104,7 +113,7 @@ export function plan(c, history, files, confirmedSlots = new Set()) {
     const same = files.filter((f) => key(f.title) === key(clean(o.title)))
     const downloaded = records.some((r) => r.complete || r.rangeOK || r.valid > 0)
     const localSlots = [...new Set(same.map((f) => f.slot))]
-    const request = JSON.stringify([o.identity, o.count, o.first, o.last, o.tail])
+    const request = requestKey(o)
     const duplicate = seen.has(request)
     seen.add(request)
     let action = 'resolve'

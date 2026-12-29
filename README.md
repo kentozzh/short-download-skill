@@ -25,18 +25,18 @@ node scripts/short.mjs history
 
 With Node.js 22+, FFmpeg and ffprobe on the path, expect `missing: []` in the first result. A fresh installation returns `[]` for history. Both checks work offline.
 
-For an authorized catalog, try asking the Skill to download a complete first title to v1 and the first 50 episodes of a second title to v2, skip completed requests and list missing or duplicate episodes.
+For an authorized catalog, try asking the Skill to download the full first series and the first 50 episodes of a second series. Each series gets a folder named after its title.
 
 ## Worked example
 
 **Three files, two valid episodes.** Start with an unused `.local/demo` folder. The following example creates two short clips, repeats the first as episode 3 and leaves episode 4 out. It requires FFmpeg with libx264 and AAC support.
 
 ```powershell
-New-Item -ItemType Directory -Force .local/demo/v1 | Out-Null
-'{"root":".local/demo","items":[{"title":"Demo","slot":"v1","count":4}]}' | Set-Content -Encoding utf8 .local/demo.json
-ffmpeg -v error -nostdin -n -f lavfi -i color=red:s=160x90 -f lavfi -i sine=frequency=330 -t 2 -c:v libx264 -c:a aac ".local/demo/v1/Demo - E01.mp4"
-ffmpeg -v error -nostdin -n -f lavfi -i color=blue:s=160x90 -f lavfi -i sine=frequency=440 -t 2 -c:v libx264 -c:a aac ".local/demo/v1/Demo - E02.mp4"
-Copy-Item ".local/demo/v1/Demo - E01.mp4" ".local/demo/v1/Demo - E03.mp4"
+New-Item -ItemType Directory -Force .local/demo/Demo | Out-Null
+'{"root":".local/demo","items":[{"title":"Demo","count":4}]}' | Set-Content -Encoding utf8 .local/demo.json
+ffmpeg -v error -nostdin -n -f lavfi -i color=red:s=160x90 -f lavfi -i sine=frequency=330 -t 2 -c:v libx264 -c:a aac ".local/demo/Demo/Demo - E01.mp4"
+ffmpeg -v error -nostdin -n -f lavfi -i color=blue:s=160x90 -f lavfi -i sine=frequency=440 -t 2 -c:v libx264 -c:a aac ".local/demo/Demo/Demo - E02.mp4"
+Copy-Item ".local/demo/Demo/Demo - E01.mp4" ".local/demo/Demo/Demo - E03.mp4"
 node scripts/short.mjs verify .local/demo.json
 ```
 
@@ -50,7 +50,7 @@ The ZIP contains the [Skill instructions](SKILL.md), host metadata, scripts, [jo
 
 - Use a host that can run local commands, a writable folder and a file system with hard links. Windows with NTFS is the primary setup.
 - By default, `auto` tries YC first and may send titles to external sources when episodes are unavailable or transfers fail. Set `mode` to `yc` to keep searches within the catalog. YC requires a MySQL 8 client and authorized read-only access. You can also use an authorized local manifest or verify files without a database.
-- The CLI holds titles marked `confirm-history` and continues with other titles. After confirmation, add `--confirm-history v1,h2` to `run` with the approved slots from `plan`. This applies to one invocation.
+- The CLI holds titles marked `confirm-history` and continues with other titles. After confirmation, add `--confirm-history "First Title" --confirm-history "Second Title"` to `run` with the approved slots from `plan`. This applies to one invocation.
 - Transfers start without a speed limit unless you set `mbps` in MB/s for the batch. Repeated disconnects reduce the limit. Each five-minute period without another disconnect retry restores one level.
 - Only use material you have permission to access. Encrypted streams, DRM and live playlists are unsupported. File fingerprints detect byte-identical copies. Check story order, language and subtitles yourself.
 

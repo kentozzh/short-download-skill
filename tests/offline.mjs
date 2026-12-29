@@ -32,18 +32,42 @@ test('history, incomplete titles, slots and variants', (t) => {
     { title: 'Sample’s Cut', complete: true },
     { title: 'A:B', complete: false },
   ]
-  fs.mkdirSync(path.join(root, 'h7'))
-  fs.writeFileSync(path.join(root, 'h7', 'old.txt'), 'keep')
+  fs.mkdirSync(path.join(root, 'A'))
+  fs.writeFileSync(path.join(root, 'A', 'old.txt'), 'keep')
   const p = plan(c, h, [])
   assert.deepEqual(
     p.map((x) => x.action),
     ['confirm-history', 'batch-repeat', 'resolve', 'resolve', 'resolve', 'occupied'],
   )
-  assert.equal(p[4].slot, 'h6')
+  assert.equal(p[4].slot, 'A - B')
   assert.equal(name('A:B', 4), 'A - B - E04.mp4')
   assert.deepEqual(wanted({ tail: 3 }, 5), [3, 4, 5])
   assert.throws(() => config({ items: [{ title: 'A', slot: '../v1' }] }))
   assert.throws(() => config({ items: [{ title: 'A', id: 9007199254740993 }] }))
+})
+test('automatic folders follow titles and explicit legacy folders remain usable', (t) => {
+  const root = fixture(t)
+  const title = '回家, My Love (Dubbed)'
+  const c = config({
+    root,
+    items: [title, title, 'First: Love?', 'NUL', '.short-download-cache', { title: '旧剧', slot: 'v1' }],
+  })
+  assert.deepEqual(c.items.map((o) => o.slot), [
+    title, title, 'First - Love -', '_NUL', '_.short-download-cache', 'v1',
+  ])
+  assert.equal(c.items[0].dir, path.join(root, title))
+  assert.equal(plan(c, [], [])[1].action, 'batch-repeat')
+  assert.throws(() => config({ items: ['A/B', 'A?B'] }), /directory conflict/)
+  for (const slot of ['..', '.', 'a/b', 'a\\b', 'C:', 'NUL.txt', '.short-download-cache']) {
+    assert.throws(() => config({ items: [{ title, slot }] }), /invalid slot/)
+  }
+  fs.mkdirSync(path.join(root, 'v1'))
+  fs.writeFileSync(path.join(root, 'v1', name('旧剧', 1)), 'keep')
+  const files = inventory(root)
+  const next = config({ root, items: ['旧剧'] })
+  assert.equal(plan(next, [], files)[0].action, 'confirm-history')
+  assert.equal(plan(next, [], files, new Set(['旧剧']))[0].action, 'other-slot')
+  assert.equal(plan(c, [], files, new Set(['v1'])).at(-1).action, 'resolve')
 })
 test('prior downloads require confirmation even without files or with old job flags', (t) => {
   const root = fixture(t)
@@ -72,10 +96,10 @@ test('prior downloads require confirmation even without files or with old job fl
   const actions = (slots) => plan(c, history, files, slots).map((x) => x.action)
   const ask = 'confirm-history'
   assert.deepEqual(actions(), [ask, ask, ask, 'resolve', 'resolve', ask])
-  assert.deepEqual(actions(new Set(['v2', 'v6'])), [ask, 'resolve', ask, 'resolve', 'resolve', 'resolve'])
+  assert.deepEqual(actions(new Set(['Partial', 'Local'])), [ask, 'resolve', ask, 'resolve', 'resolve', 'resolve'])
   fs.mkdirSync(c.items[0].dir)
   fs.writeFileSync(path.join(c.items[0].dir, 'other.txt'), 'keep')
-  assert.equal(actions(new Set(['v1']))[0], 'occupied')
+  assert.equal(actions(new Set(['Full']))[0], 'occupied')
 })
 
 test('CLI gates history before source access and scopes consent to one run', (t) => {
@@ -85,10 +109,10 @@ test('CLI gates history before source access and scopes consent to one run', (t)
   save(job, {
     root: path.join(root, 'videos'),
     mode: 'manifest',
-    items: ['Old', 'Requested', 'Partial'],
+    items: ['Old, Part 1', 'Requested', 'Partial'],
   })
   save(path.join(root, '.local', 'history.json'), [
-    { title: 'Old', complete: true },
+    { title: 'Old, Part 1', complete: true },
     { title: 'Partial', valid: 1 },
   ])
   save(path.join(root, '.local', 'requests.json'), ['Requested'])
@@ -107,7 +131,9 @@ test('CLI gates history before source access and scopes consent to one run', (t)
   const stages = (rows) => rows.map((r) => r.action || r.failed)
   const blocked = ['confirm-history', 'resolve', 'confirm-history']
   assert.deepEqual(stages(run('resolve')), blocked)
-  assert.deepEqual(stages(run('run', '--confirm-history', 'v1')), ['resolve', 'resolve', 'confirm-history'])
+  assert.deepEqual(stages(run('run', '--confirm-history', 'Old, Part 1')), ['resolve', 'resolve', 'confirm-history'])
+  assert.deepEqual(stages(run('resolve', '--confirm-history', 'Old, Part 1', '--confirm-history', 'Partial')),
+    ['resolve', 'resolve', 'resolve'])
   assert.deepEqual(stages(run('run')), blocked)
 })
 
@@ -337,7 +363,7 @@ test('MP4 checkpoint, If-Range and HLS TS with subtitle, no external requests', 
   await assert.rejects(download(net, o, 1, { url }, cache), /simulate stop/)
   assert.equal(inventory(root).length, 0)
   await download(net, o, 1, { url }, cache)
-  assert.deepEqual(fs.readFileSync(path.join(o.dir, name(o.title, 1))), data)
+  assert.deepEqual(fs.readFileSync(path.join(root, 'Fixture', 'Fixture - E01.mp4')), data)
   await download(
     net,
     { ...o, sub: 'spa' },

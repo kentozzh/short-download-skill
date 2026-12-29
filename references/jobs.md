@@ -6,7 +6,7 @@
 
 | 设置 | 用法 |
 |---|---|
-| root、prefix、start | 默认在 .local/downloads 下从 v1 起。按 h2 起用 `"prefix":"h","start":2`，单项 slot 优先 |
+| root、slot | 在 root 下按剧名建立子目录。单项 slot 可明确指定一个子目录名。旧参数 prefix 和 start 不再生成编号 |
 | workers | 同时在途的集数，默认 4，范围 1 至 12。每次只跑一个批次 |
 | redownload | 单项 true 允许在其他目录已有同名视频时另选空目录重下。仍需本次确认，保留已有文件 |
 | count、locale、id | 单项总集数、语言、YC 作品 ID。大整数 ID 使用 JSON 字符串，task_id 和媒体 ID 不是作品 ID |
@@ -14,10 +14,10 @@
 | durations | 单项以集号为键的秒数，例如 `{"1":97.2}`，可用于核对播放清单时长取整 |
 | sub | 单项要求的内嵌字幕语言，采用 FFmpeg 三字母代码，例如 spa、por、eng。仅用于提供独立字幕的清单，硬字幕另行检查 |
 
-按顺序先 plan。相同标题不同季和配音版保留不同片名。只凭同名文件无法确认不同版本，核对后另选目录。若要只查历史不下载，用 history 或 plan。清单中的重复项目不填补后续位置。
+先运行 plan，查看每部剧的实际目录名 `slot`。剧名中的 Windows 非法字符替换成连字符，去掉末尾的点和空格，保留设备名等特殊名称前加下划线。不同剧目清理后重名时，按版本或语言指定不同的目录，例如 `"slot":"春日来信（英语配音）"`。旧编号目录保持原样，确认在原目录补集或续传时可指定 `"slot":"v1"`。只查历史可用 history 或 plan。
 
 - `confirm-history` 表示台账有下载记录（全集、指定范围或至少一集有效），或本地发现同名分集。即使 `existing` 为 0 也需询问用户是否下载。只下载过前 50 集的 52 集短剧仍有 2 集缺口，先确认是否补集。仅凭会话或报表查证的历史下载也应从待执行清单中暂时移出，保留原 slot。
-- 用户确认后，只对同意的条目执行，例如 `node scripts/short.mjs run .local/job.json --confirm-history v1,h2`。目录须与本次 plan 中核对过的剧名一一对应。可在 `resolve` 使用相同参数。确认仅当次命令有效，旧任务中的 `skip: false` 或 `redownload: true` 无法替代确认。未确认的条目不取片，返回待处理状态，其他剧照常执行。
+- 用户确认后，只对同意的条目执行，例如 `node scripts/short.mjs run .local/job.json --confirm-history "春日来信" --confirm-history "Hello, Summer"`。每个值采用本次 plan 返回的完整 `slot`，含逗号的剧名也作为一个参数传入。可在 `resolve` 使用相同参数。确认仅当次命令有效，旧任务中的 `skip: false` 或 `redownload: true` 无法替代确认。未确认的条目不取片，返回待处理状态，其他剧照常执行。
 - `batch-repeat` 表示批内重复。用户明确要求跳过时移除相应条目，给其余条目保留原 slot。
 - `occupied` 表示存在陌生文件或路径冲突。`other-slot` 表示其他目录有同名文件，查验后可改 slot 指向原目录补集。禁止将不同剪辑版本按序号直接拼接。
 - `resolve` 表示继续核查。检查 records、existing 和 previousRequest。可在 `.local/requests.json` 保存只知道请求过的剧名数组。相同标题的语言、ID 或总数冲突时先核对版本。对于历史疑似重复又无证据的条目，独立列出，避免把它当成已完成。

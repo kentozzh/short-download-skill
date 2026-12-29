@@ -74,18 +74,22 @@ async function main() {
   }
   check(
     ['plan', 'resolve', 'run', 'verify', 'index'].includes(cmd) && filename,
-    'usage: node scripts/short.mjs doctor|history|plan|resolve|run|verify|index [job.json] [--confirm-history v1,h2]',
+    'usage: node scripts/short.mjs doctor|history|plan|resolve|run|verify|index [job.json] [--confirm-history "Title"]...',
   )
   const c = config(read(filename))
   // Approval is scoped to this invocation. Reusing an old job must prompt again.
   const confirmedSlots = new Set()
-  if (args.length) {
+  const slots = new Set(c.items.map((o) => o.slot))
+  for (let i = 0; i < args.length; i += 2) {
     check(
-      ['resolve', 'run'].includes(cmd) && args.length === 2 && args[0] === '--confirm-history',
-      'expected --confirm-history v1,h2 for resolve or run',
+      ['resolve', 'run'].includes(cmd) && args[i] === '--confirm-history' && args[i + 1],
+      'expected --confirm-history "Title" for resolve or run',
     )
-    for (const slot of args[1].split(',')) {
-      check(c.items.some((o) => o.slot === slot), 'unknown confirmation slot')
+    const value = args[i + 1]
+    // Prefer an exact title, including commas. Keep legacy numbered lists such as v1,h2.
+    const names = slots.has(value) ? [value] : value.split(',')
+    for (const slot of names) {
+      check(slots.has(slot) && (names.length === 1 || /^[a-z][a-z0-9_-]*\d+$/i.test(slot)), 'unknown confirmation slot')
       confirmedSlots.add(slot)
     }
   }
