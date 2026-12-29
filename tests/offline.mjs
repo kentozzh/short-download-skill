@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -37,7 +37,7 @@ test('history, incomplete titles, slots and variants', (t) => {
   const p = plan(c, h, [])
   assert.deepEqual(
     p.map((x) => x.action),
-    ['history', 'batch-repeat', 'resolve', 'resolve', 'resolve', 'occupied'],
+    ['confirm-history', 'batch-repeat', 'resolve', 'resolve', 'resolve', 'occupied'],
   )
   assert.equal(p[4].slot, 'h6')
   assert.equal(name('A:B', 4), 'A - B - E04.mp4')
@@ -45,6 +45,72 @@ test('history, incomplete titles, slots and variants', (t) => {
   assert.throws(() => config({ items: [{ title: 'A', slot: '../v1' }] }))
   assert.throws(() => config({ items: [{ title: 'A', id: 9007199254740993 }] }))
 })
+test('prior downloads require confirmation even without files or with old job flags', (t) => {
+  const root = fixture(t)
+  const c = config({
+    root,
+    skip: false,
+    items: [
+      { title: 'Full', redownload: true },
+      { title: 'Partial', first: 51, last: 52 },
+      'Range',
+      'Failed',
+      { title: 'Version', locale: 'en-US', id: '2' },
+      'Local',
+    ],
+  })
+  const history = [
+    { title: 'Full', complete: true },
+    { title: 'Partial', valid: 50, total: 52, complete: false, rangeOK: false },
+    { title: 'Range', first: 1, last: 5, total: 20, rangeOK: true },
+    { title: 'Failed', valid: 0, complete: false, rangeOK: false },
+    { title: 'Version', locale: 'es-ES', id: '1', complete: true },
+  ]
+  fs.mkdirSync(c.items[5].dir)
+  fs.writeFileSync(path.join(c.items[5].dir, name('Local', 1)), 'keep')
+  const files = inventory(root)
+  const actions = (slots) => plan(c, history, files, slots).map((x) => x.action)
+  const ask = 'confirm-history'
+  assert.deepEqual(actions(), [ask, ask, ask, 'resolve', 'resolve', ask])
+  assert.deepEqual(actions(new Set(['v2', 'v6'])), [ask, 'resolve', ask, 'resolve', 'resolve', 'resolve'])
+  fs.mkdirSync(c.items[0].dir)
+  fs.writeFileSync(path.join(c.items[0].dir, 'other.txt'), 'keep')
+  assert.equal(actions(new Set(['v1']))[0], 'occupied')
+})
+
+test('CLI gates history before source access and scopes consent to one run', (t) => {
+  const root = fixture(t)
+  fs.cpSync(new URL('../scripts/', import.meta.url), path.join(root, 'scripts'), { recursive: true })
+  const job = path.join(root, 'job.json')
+  save(job, {
+    root: path.join(root, 'videos'),
+    mode: 'manifest',
+    items: ['Old', 'Requested', 'Partial'],
+  })
+  save(path.join(root, '.local', 'history.json'), [
+    { title: 'Old', complete: true },
+    { title: 'Partial', valid: 1 },
+  ])
+  save(path.join(root, '.local', 'requests.json'), ['Requested'])
+  const run = (cmd, ...args) => {
+    const p = spawnSync(process.execPath, ['scripts/short.mjs', cmd, job, ...args], {
+      cwd: root, windowsHide: true, encoding: 'utf8',
+    })
+    assert.equal(p.status, cmd === 'plan' ? 0 : 2, p.stderr)
+    return p.stdout.trim().split(/\r?\n/).map((line) => JSON.parse(line))
+  }
+  const plans = run('plan')
+  assert.equal(plans[0].existing, 0)
+  assert.equal(plans[1].previousRequest, true)
+  assert.equal(plans[1].action, 'resolve')
+  // Missing manifests make source access observable without making any network requests.
+  const stages = (rows) => rows.map((r) => r.action || r.failed)
+  const blocked = ['confirm-history', 'resolve', 'confirm-history']
+  assert.deepEqual(stages(run('resolve')), blocked)
+  assert.deepEqual(stages(run('run', '--confirm-history', 'v1')), ['resolve', 'resolve', 'confirm-history'])
+  assert.deepEqual(stages(run('run')), blocked)
+})
+
 test('YC ambiguous records do not resolve, NULL does not shift', () => {
   const title = "Sample's Title"
   const o = { title, key: key(title) }
@@ -64,9 +130,50 @@ test('YC ambiguous records do not resolve, NULL does not shift', () => {
   assert.deepEqual(x.links[2], [])
   assert.equal(x.links[3][0].type, 'mp4')
 })
+const watchFixture =
+  '<title>Title – Watch All 2 Episodes Free</title>{"number":1,"streamUrl":"https://test.example/1"}{"number":2,"streamUrl":"https://test.example/2"}'
+test('default prefers YC, fills gaps and shares a single on-demand lookup after failure', async () => {
+  const o = config({ items: [{ title: 'Title', watch: 'fk_20' }] }).items[0]
+  const rows = [[1, 'https://yc.example/1', 'NULL']]
+  const query = (q) => (q.includes('serial_no') ? rows : [['1', o.title, '2', 'en-US']])
+  const requests = []
+  const net = {
+    async buffer(url) {
+      requests.push(url)
+      return { data: Buffer.from(watchFixture) }
+    },
+  }
+  const only = await resolve(net, { mode: 'yc' }, o, query)
+  assert.equal(only.links[2], undefined)
+  assert.equal(only.loadFallback, undefined)
+  assert.equal(requests.length, 0)
+
+  const partial = await resolve(net, {}, o, query)
+  assert.deepEqual(partial.links[1].map((s) => s.source), ['yc', 'watch:fk_20'])
+  assert.equal(partial.links[2][0].source, 'watch:fk_20')
+  assert.equal(partial.loadFallback, undefined)
+  assert.equal(requests.length, 1)
+
+  rows.push([2, 'https://yc.example/2', 'NULL'])
+  const full = await resolve(net, {}, o, query)
+  const candidates = full.links[1]
+  assert.deepEqual(candidates.map((s) => s.source), ['yc'])
+  assert.equal(requests.length, 1)
+  await Promise.all([full.loadFallback(), full.loadFallback()])
+  assert.equal(requests.length, 2)
+  assert.deepEqual(candidates.map((s) => s.source), ['yc', 'watch:fk_20'])
+  assert.equal(full.links[2][1].source, 'watch:fk_20')
+
+  const strict = await resolve(net, { mode: 'auto' }, { ...o, mode: 'yc' }, query)
+  assert.equal(strict.loadFallback, undefined)
+  assert.equal(requests.length, 2)
+  const absent = await resolve(net, {}, o, () => [])
+  assert.equal(absent.links[1][0].source, 'watch:fk_20')
+  const direct = await resolve(net, {}, { ...o, mode: 'external' }, query)
+  assert.equal(direct.links[1][0].source, 'watch:fk_20')
+})
 test('source conflicts and HLS gates', async () => {
-  const b =
-    '<title>Title – Watch All 2 Episodes Free</title>{"number":1,"streamUrl":"https://test.example/1"}{"number":2,"streamUrl":"https://test.example/2"}'
+  const b = watchFixture
   assert.equal(watchPage(b, 'Title').length, 2)
   assert.throws(() => watchPage(b.replace('"number":1', '"number":2'), 'Title'))
   assert.throws(() => watchPage(b, 'Another'))

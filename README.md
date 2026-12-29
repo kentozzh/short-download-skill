@@ -6,7 +6,7 @@ Give the Skill a list of titles and episode ranges. It retrieves authorized sour
 
 ## What it does
 
-- Check a batch against local records, spot repeated requests and flag occupied folders.
+- Check a batch against local records. The Skill asks before downloading a title again, even if only some episodes were saved or the files have since been moved.
 - Download supported MP4 and HLS sources. Resume verified transfers and keep gaps in the original numbering.
 - Check audio, video, duration and duplicate files. Report a completed range separately from a complete series.
 
@@ -49,7 +49,8 @@ The ZIP contains the [Skill instructions](SKILL.md), host metadata, scripts, [jo
 ## Requirements and limitations
 
 - Use a host that can run local commands, a writable folder and a file system with hard links. Windows with NTFS is the primary setup.
-- The default `yc` catalog mode needs MySQL 8 client access and an authorized read-only catalog configured in the environment. You can use a local manifest of authorized URLs or verify files without a database. Keep credentials and manifests private.
+- By default, `auto` tries YC first and may send titles to external sources when episodes are unavailable or transfers fail. Set `mode` to `yc` to keep searches within the catalog. YC requires a MySQL 8 client and authorized read-only access. You can also use an authorized local manifest or verify files without a database.
+- The CLI holds titles marked `confirm-history` and continues with other titles. After confirmation, add `--confirm-history v1,h2` to `run` with the approved slots from `plan`. This applies to one invocation.
 - Transfers start without a speed limit unless you set `mbps` in MB/s for the batch. Repeated disconnects reduce the limit. Each five-minute period without another disconnect retry restores one level.
 - Only use material you have permission to access. Encrypted streams, DRM and live playlists are unsupported. File fingerprints detect byte-identical copies. Check story order, language and subtitles yourself.
 

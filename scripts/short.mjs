@@ -15,9 +15,9 @@ import {
   key,
 } from './core.mjs'
 import { Meter, Transport, download } from './media.mjs'
-import { resolve, ycConfigured } from './sources.mjs'
+import { appendExternal, resolve, ycConfigured } from './sources.mjs'
 
-const [cmd, filename] = process.argv.slice(2)
+const [cmd, filename, ...args] = process.argv.slice(2)
 const emit = (obj) => console.log(JSON.stringify(obj))
 const ledger = path.join(local, 'history.json')
 const lock = path.join(local, 'running.lock')
@@ -74,12 +74,24 @@ async function main() {
   }
   check(
     ['plan', 'resolve', 'run', 'verify', 'index'].includes(cmd) && filename,
-    'usage: node scripts/short.mjs doctor|history|plan|resolve|run|verify|index [job.json]',
+    'usage: node scripts/short.mjs doctor|history|plan|resolve|run|verify|index [job.json] [--confirm-history v1,h2]',
   )
   const c = config(read(filename))
+  // Approval is scoped to this invocation. Reusing an old job must prompt again.
+  const confirmedSlots = new Set()
+  if (args.length) {
+    check(
+      ['resolve', 'run'].includes(cmd) && args.length === 2 && args[0] === '--confirm-history',
+      'expected --confirm-history v1,h2 for resolve or run',
+    )
+    for (const slot of args[1].split(',')) {
+      check(c.items.some((o) => o.slot === slot), 'unknown confirmation slot')
+      confirmedSlots.add(slot)
+    }
+  }
   if (['run', 'index'].includes(cmd)) acquire()
   const files = inventory(c.root),
-    plans = plan(c, history(), files)
+    plans = plan(c, history(), files, confirmedSlots)
   if (cmd === 'plan') {
     const previous = path.join(local, 'requests.json')
     const requests = new Set(fs.existsSync(previous) ? read(previous).map(key) : [])
@@ -100,7 +112,7 @@ async function main() {
       if (!offline && p.action !== 'resolve') {
         emit(p)
         result.push(p)
-        if (!['history', 'batch-repeat'].includes(p.action)) process.exitCode = 2
+        if (p.action !== 'batch-repeat') process.exitCode = 2
         continue
       }
       if (!offline) {
@@ -173,22 +185,17 @@ async function main() {
                     ? e.message
                     : 'transfer/validation error'
                 emit({ slot, ep, source: src.source, reason })
+                if (j + 1 === candidates.length && r.loadFallback && ['yc', 'manifest'].includes(src.source)) {
+                  try {
+                    await r.loadFallback()
+                  } catch {
+                    emit({ slot, ep, reason: 'fallback lookup failed' })
+                  }
+                }
                 if (/^HTTP (403|410)$/.test(reason) && src.source.startsWith('watch:') && !refreshed) {
                   refreshed = true
                   try {
-                    const newer = await resolve(net, c, {
-                      ...o,
-                      mode: 'external',
-                      watch: src.source.slice(6),
-                      manifest: null,
-                    })
-                    if (newer.total === o.count) {
-                      for (const [n, list] of Object.entries(newer.links)) {
-                        const current = (r.links[n] ||= [])
-                        for (const item of list)
-                          if (!current.some((x) => x.url === item.url)) current.push(item)
-                      }
-                    }
+                    await appendExternal(net, r, { ...o, watch: src.source.slice(6) })
                   } catch {}
                 }
               }

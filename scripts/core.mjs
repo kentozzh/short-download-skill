@@ -92,7 +92,7 @@ export function inventory(root) {
   }
   return rows
 }
-export function plan(c, history, files) {
+export function plan(c, history, files, confirmedSlots = new Set()) {
   const seen = new Set()
   return c.items.map((o) => {
     const records = history.filter(
@@ -102,25 +102,14 @@ export function plan(c, history, files) {
         (!o.locale || !r.locale || r.locale === o.locale),
     )
     const same = files.filter((f) => key(f.title) === key(clean(o.title)))
-    const hit = records.find((r) => {
-      if (
-        (o.count && r.total !== o.count) ||
-        (o.id && r.id !== o.id) ||
-        (o.locale && r.locale !== o.locale)
-      )
-        return false
-      if (r.complete) return true
-      if (!r.rangeOK || !r.total) return false
-      const scope = wanted(o, r.total)
-      return scope[0] >= r.first && scope.at(-1) <= r.last
-    })
+    const downloaded = records.some((r) => r.complete || r.rangeOK || r.valid > 0)
     const localSlots = [...new Set(same.map((f) => f.slot))]
     const request = JSON.stringify([o.identity, o.count, o.first, o.last, o.tail])
     const duplicate = seen.has(request)
     seen.add(request)
     let action = 'resolve'
     if (duplicate) action = 'batch-repeat'
-    else if (hit && !o.redownload && c.skip !== false) action = 'history'
+    else if ((downloaded || same.length) && !confirmedSlots.has(o.slot)) action = 'confirm-history'
     else if (
       fs.existsSync(o.dir) &&
       (!fs.lstatSync(o.dir).isDirectory() ||

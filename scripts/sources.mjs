@@ -193,16 +193,16 @@ export function manifest(o) {
   }
   return { source: 'manifest', total: data.count, links, locale: data.locale }
 }
-export async function resolve(net, c, o) {
+export async function resolve(net, c, o, query = sql) {
   const options = [],
     notes = [],
     ids = new Set(),
-    mode = o.mode || c.mode || 'yc'
+    mode = o.mode || c.mode || 'auto'
   check(['yc', 'auto', 'external', 'manifest'].includes(mode), 'unknown mode')
   let primary
   if (['yc', 'auto'].includes(mode)) {
     try {
-      primary = yc(o)
+      primary = yc(o, query)
     } catch (e) {
       notes.push(e.message.startsWith('YC ') ? e.message : 'YC data error')
     }
@@ -253,5 +253,26 @@ export async function resolve(net, c, o) {
         if (!dest.some((d) => d.url === src.url)) dest.push({ ...src, source: entry.source })
     }
   }
-  return { total, links, notes, id: primary?.id, locale: primary?.locale || options[0]?.locale }
+  const result = { total, links, notes, id: primary?.id, locale: primary?.locale || options[0]?.locale }
+  if (mode === 'auto' && primary?.links && !need && !o.fallback) {
+    // Concurrent episode failures share one lookup, deferred until YC links are exhausted.
+    let lookup
+    result.loadFallback = () => (lookup ??= appendExternal(net, result, o))
+  }
+  return result
+}
+
+export async function appendExternal(net, result, o) {
+  const extra = await resolve(net, {}, {
+    ...o,
+    mode: 'external',
+    count: result.total,
+    manifest: null,
+  })
+  if (extra.total !== result.total) return
+  for (const [n, list] of Object.entries(extra.links)) {
+    const current = (result.links[n] ||= [])
+    for (const item of list)
+      if (!current.some((x) => x.url === item.url)) current.push(item)
+  }
 }
