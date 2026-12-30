@@ -58,4 +58,6 @@ node scripts/short.mjs verify .local/demo.json
 
 ## 许可与支持
 
-此版本未附许可文件。如需确认使用授权或反馈问题，请通过 [GitHub Issues](https://github.com/kentozzh/short-download-skill/issues) 联系维护者。提交前请移除非公开剧名、凭据和签名链接。
+本项目采用 [Apache License 2.0](LICENSE) 开源许可证。
+
+请通过 [GitHub Issues](https://github.com/kentozzh/short-download-skill/issues) 反馈问题。提交前请移除非公开剧名、凭据和签名链接。

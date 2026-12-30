@@ -56,4 +56,6 @@ The ZIP contains the [Skill instructions](SKILL.md), host metadata, scripts, [jo
 
 ## License and support
 
-No license file is included in this release. For permission requests or bug reports, use [GitHub Issues](https://github.com/kentozzh/short-download-skill/issues). Remove private titles, credentials and signed URLs before posting.
+This project is licensed under the [Apache License, Version 2.0](LICENSE).
+
+Report bugs through [GitHub Issues](https://github.com/kentozzh/short-download-skill/issues). Remove private titles, credentials and signed URLs before posting.
